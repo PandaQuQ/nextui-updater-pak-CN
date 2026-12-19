@@ -2,7 +2,7 @@
 
 # NextUI OTA Updater PAK
 
-用于在设备端（OTA）更新 NextUI 的 PAK。已在 TrimUI Brick 上测试（Smart Pro 也可能可用）。需要 Wi‑Fi（显然）。
+用于在设备端（OTA）更新 NextUI 的 PAK，支持 `tg5040` / `tg5050` / `my355` / `h700` 平台。需要 Wi‑Fi（显然）。
 
 ## 安装
 
@@ -31,11 +31,11 @@
 
 ## 自更新
 
-更新器会检查本仓库 `PandaQuQ/nextui-updater-pak-CN` 的新版本（不再检查英文原版 `LanderN/nextui-updater-pak`），并遵守上面的「版本模式」设置。
+更新器会检查本仓库 `PandaQuQ/nextui-updater-pak-CN` 的新版本（不再检查英文原版 `LoveRetro/nextui-updater-pak`），并遵守上面的「版本模式」设置。
 
 已经安装 **fix3 及更早版本** 的用户，设备上的更新器仍会去查英文原版仓库，不会自动切过来。需要先手动安装一次本仓库发布的新版本（将 `nextui-updater-pak.zip` 解压到 SD 卡根目录），之后即可正常自更新。
 
-请通过仓库的 `release.yml` 工作流发版，以便把版本 tag 写入程序。本地手动编译的包不带 tag，可能被当成 `0.5.0` 并再次触发更新。
+请通过仓库的 `release.yml` 工作流发版，以便把版本 tag 写入程序。本地手动编译的包不带 tag，会使用 `Cargo.toml` 里的版本号（`0.8.2`）。
 
 ## 字体
 
@@ -48,14 +48,14 @@
 
 ## 在电脑上测试（开发用）
 
-桌面构建（`cargo build`）可直接在 Linux 下运行，键盘 上/下/回车/X/Esc/左/右 对应手柄按键。两个环境变量便于测试：
+桌面构建（`cargo build`）可直接在 Linux 下运行，键盘 上/下/回车/X/Esc/左/右 对应手柄按键。支持 `--mock-display WxH`（如 `--mock-display 1280x720`、`--mock-display 640x480`）模拟不同屏幕分辨率，以及两个环境变量：
 
 - `NEXTUI_SDCARD_ROOT`：模拟的 SD 卡根目录（默认 `/mnt/SDCARD/`）
 - `NEXTUI_UPDATER_API_BASE`：GitHub API 地址（默认 `https://api.github.com`），可指向本地模拟服务器
 
 注意：更新完成后会执行 `reboot`，测试时请在 `PATH` 里放一个假的 `reboot` 脚本。
 
-## 使用 [cross-rs](https://github.com/cross-rs/cross) 为 tg5040 构建
+## 使用 [cross-rs](https://github.com/cross-rs/cross) 为 tg5040/tg5050/my355/h700 构建
 
 ```bash
 cross build --release --target=aarch64-unknown-linux-gnu
@@ -69,7 +69,7 @@ cross build --release --target=aarch64-unknown-linux-gnu
 scripts/create_pak.sh
 ```
 
-生成的 zip 在 `./nextui-updater-pak.zip`。
+生成的发布包包括 `nextui-updater-pak.zip`、`nextui.updater.pakz`（均含 `Tools/{tg5040,tg5050,my355,h700}/Updater.pak`）以及 `Updater.pak.zip`。
 
 ## 许可证
 

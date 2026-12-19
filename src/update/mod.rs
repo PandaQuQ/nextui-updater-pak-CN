@@ -27,6 +27,9 @@ fn extract_zip<T: Fn(&str) -> bool>(
     progress_cb: impl Fn(f32),
 ) -> Result<()> {
     pub fn file_write_all_bytes(path: &PathBuf, bytes: &[u8]) -> Result<usize> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         let mut file = File::create(path)?;
         file.set_len(0)?;
         Ok(file.write(bytes)?)
@@ -67,12 +70,13 @@ fn extract_zip<T: Fn(&str) -> bool>(
 
 /// Repository the (Chinese) updater updates itself from.
 const UPDATER_REPO: &str = "PandaQuQ/nextui-updater-pak-CN";
-/// Release asset that contains `Tools/tg5040/Updater.pak/...` (extracted at the SD root).
+/// Release asset that contains `Tools/{tg5040,tg5050,my355,h700}/Updater.pak/...`
+/// (extracted at the SD root).
 /// (`Updater.pak.zip` holds the bare pak folder contents and must not be used here.)
 const UPDATER_ASSET: &str = "nextui-updater-pak.zip";
 
 /// Version of this build: the release tag injected by the release workflow
-/// (`NEXTUI_UPDATER_RELEASE_TAG`, e.g. `v0.5.0-fix3`), otherwise the crate version.
+/// (`NEXTUI_UPDATER_RELEASE_TAG`, e.g. `v0.8.2-CN`), otherwise the crate version.
 pub fn installed_updater_version() -> &'static str {
     match option_env!("NEXTUI_UPDATER_RELEASE_TAG") {
         Some(tag) if !tag.is_empty() => tag,
@@ -80,7 +84,7 @@ pub fn installed_updater_version() -> &'static str {
     }
 }
 
-/// Sort key for updater versions like `v0.5.0`, `v0.5.0-fix2`, `v0.6.0-beta1`.
+/// Sort key for updater versions like `v0.5.0`, `v0.5.0-fix2`, `v0.8.2-CN`, `v0.8.2-beta1`.
 /// `-fixN` is newer than the plain version, `-alpha/-beta/-rcN` are older.
 /// Returns `None` if the tag has no `X.Y.Z` core.
 fn updater_version_key(tag: &str) -> Option<(semver::Version, u8, u64)> {
@@ -133,6 +137,21 @@ fn pick_updater_release(releases: Vec<Release>, mode: VersionMode) -> Option<Rel
         .max_by(|a, b| updater_version_key(&a.tag_name).cmp(&updater_version_key(&b.tag_name)))
 }
 
+/// Pick the SD-root multi-platform archive from an updater release:
+/// prefer `nextui-updater-pak.zip` (CN standard), fallback to `.pakz`.
+fn pick_updater_asset(release: &Release) -> Option<&crate::github::Asset> {
+    release
+        .assets
+        .iter()
+        .find(|a| a.name == UPDATER_ASSET)
+        .or_else(|| {
+            release
+                .assets
+                .iter()
+                .find(|a| a.name.to_lowercase().ends_with(".pakz"))
+        })
+}
+
 pub fn self_update(app_state: &AppStateManager) -> Result<()> {
     // Fetch latest release information
     app_state.start_operation("正在检查更新器更新...");
@@ -162,9 +181,9 @@ pub fn self_update(app_state: &AppStateManager) -> Result<()> {
         return Ok(());
     }
 
-    let Some(asset) = release.assets.iter().find(|a| a.name == UPDATER_ASSET) else {
+    let Some(asset) = pick_updater_asset(&release) else {
         println!(
-            "Updater release {} has no {UPDATER_ASSET}",
+            "Updater release {} has no {UPDATER_ASSET} or .pakz asset",
             release.tag_name
         );
         return Ok(());
@@ -282,14 +301,14 @@ pub fn do_nextui_release_check(app_state: &AppStateManager) {
         Ok(releases) => filter_releases(releases, app_state.version_mode()),
         Err(err) => {
             // Failed connection
-            println!("Releases fetch failed: {:?}", err.source());
+            println!("Fetching releases failed: {err:?}");
             app_state.set_operation_failed(&format!("获取 Release 失败：{err}"));
             return;
         }
     };
     if latest_releases.is_empty() {
         // Connected, but no results (or none left after the version-mode filter)
-        println!("Releases fetch returned 0 releases");
+        println!("Fetching releases returned 0 releases");
         app_state.set_operation_failed(match app_state.version_mode() {
             VersionMode::Stable => "未获取到任何稳定版 Release",
             VersionMode::Prerelease => "未获取到任何 Release",
@@ -303,14 +322,14 @@ pub fn do_nextui_release_check(app_state: &AppStateManager) {
         Ok(tags) => tags,
         Err(err) => {
             // Failed connection
-            println!("Tags fetch failed: {:?}", err.source());
+            println!("Fetching tags failed: {err:?}");
             app_state.set_operation_failed(&format!("获取 Tag 失败：{err}"));
             return;
         }
     };
     if latest_tags.is_empty() {
         // Connected, but no results
-        println!("Tags fetch returned 0 tags");
+        println!("Fetching tags returned 0 tags");
         app_state.set_operation_failed("未获取到任何 Tag");
         return;
     }
@@ -370,7 +389,7 @@ pub fn do_self_update(app_state: &AppStateManager) {
             app_state.finish_operation();
         }
         Err(err) => {
-            println!("Self-update failed: {:?}", err.source());
+            println!("Self-update failed: {err:?}");
             app_state.set_operation_failed(&format!("自更新失败：{err}"));
         }
     }
@@ -379,7 +398,7 @@ pub fn do_self_update(app_state: &AppStateManager) {
 pub fn do_update(app_state: &'static AppStateManager, full: bool) {
     thread::spawn(move || {
         if let Err(err) = update_nextui(app_state, full) {
-            println!("Update failed: {:?}", err.source());
+            println!("Update failed: {err:?}");
 
             app_state.set_operation_failed(&format!("更新失败：{err}"));
 
@@ -532,11 +551,35 @@ mod tests {
         assert!(is_newer_updater("v0.6.0", "v0.6.0-beta1"));
         assert!(is_newer_updater("v0.6.0-beta2", "v0.6.0-beta1"));
         assert!(is_newer_updater("v0.6.0-beta1", "v0.5.0-fix3"));
+        assert!(is_newer_updater("v0.8.2-CN", "v0.5.0-fix4"));
+        assert!(is_newer_updater("v0.8.2-fix1", "v0.8.2-CN"));
+        assert!(!is_newer_updater("v0.8.2-CN", "0.8.2"));
+        assert!(!is_newer_updater("v0.8.2-CN", "v0.8.2-CN"));
         assert!(!is_newer_updater("v0.5.0-fix3", "v0.5.0-fix3"));
         assert!(!is_newer_updater("v0.5.0", "v0.5.0-fix3"));
         assert!(!is_newer_updater("0.0.1", "v0.5.0"));
         assert!(!is_newer_updater("garbage", "v0.5.0"));
         assert!(!is_newer_updater("v9.9.9", "garbage"));
+    }
+
+    #[test]
+    fn updater_asset_prefers_cn_zip_and_falls_back_to_pakz() {
+        let mut r = urel("v0.8.2-CN", false);
+        r.assets.push(crate::github::Asset {
+            name: "nextui.updater.pakz".to_string(),
+            url: "http://x/nextui.updater.pakz".to_string(),
+        });
+        assert_eq!(
+            pick_updater_asset(&r).unwrap().name,
+            "nextui-updater-pak.zip"
+        );
+
+        let mut r2 = rel("v0.8.2-CN", false, "2026-01-01T00:00:00Z");
+        r2.assets = vec![crate::github::Asset {
+            name: "nextui.updater.pakz".to_string(),
+            url: "http://x/nextui.updater.pakz".to_string(),
+        }];
+        assert_eq!(pick_updater_asset(&r2).unwrap().name, "nextui.updater.pakz");
     }
 
     #[test]

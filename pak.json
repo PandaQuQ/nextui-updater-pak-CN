@@ -1,17 +1,20 @@
 {
   "name": "Updater",
-  "version": "0.5.0",
+  "version": "0.8.2",
   "type": "TOOL",
   "description": "Update NextUI over-the-air!",
   "author": "LanderN",
-  "repo_url": "https://github.com/LanderN/nextui-updater-pak",
-  "release_filename": "Updater.pak.zip",
+  "repo_url": "https://github.com/PandaQuQ/nextui-updater-pak-CN",
+  "release_filename": "nextui-updater-pak.zip",
   "banners": {
     "BRICK": "doc/screenshot.png"
   },
   "platforms": [
-    "tg5040"
+    "tg5040", "tg5050", "my355", "h700"
   ],
+  "changelog": {
+    "0.8.2": "Sync upstream 0.8.2: multi-platform (tg5040/tg5050/my355/h700), h700 resolution & hint wrapping, DPI scaling, glibc toolchain fix."
+  },
   "update_ignore": [],
   "launch": "launch.sh"
 }

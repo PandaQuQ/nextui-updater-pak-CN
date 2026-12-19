@@ -29,7 +29,7 @@ jobs:
         run: cargo fmt --all -- --check
 
   clippy:
-    name: Clippy Lints
+    name: Clippy Lints & Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,3 +68,6 @@ jobs:
 
       - name: Run clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Run tests
+        run: cargo test
