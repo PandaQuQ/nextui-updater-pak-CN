@@ -1,0 +1,60 @@
+name: Build and Package
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+
+jobs:
+  build:
+    name: Cross Build and Package (aarch64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cross
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip
+
+      - name: Prepare target dir
+        run: mkdir -p target/aarch64-unknown-linux-gnu/release/deps
+
+      - name: Build with cross
+        run: cross build --release --target=aarch64-unknown-linux-gnu
+
+      - name: Package
+        run: bash scripts/create_pak.sh
+
+      - name: Verify multi-platform package
+        run: |
+          ls -lah nextui-updater-pak.zip nextui.updater.pakz Updater.pak.zip
+          for p in tg5040 tg5050 my355 h700; do
+            unzip -l nextui-updater-pak.zip | grep -q "Tools/${p}/Updater.pak/nextui-updater"
+            unzip -l nextui-updater-pak.zip | grep -q "Tools/${p}/Updater.pak/launch.sh"
+            unzip -l nextui-updater-pak.zip | grep -q "Tools/${p}/Updater.pak/pak.json"
+          done
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextui-updater-pak
+          path: |
+            nextui-updater-pak.zip
+            nextui.updater.pakz
+            Updater.pak.zip

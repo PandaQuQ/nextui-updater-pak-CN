@@ -6,7 +6,7 @@ use egui_backend::egui;
 use egui_backend::{sdl2::event::Event, DpiScaling, ShaderVersion};
 use egui_sdl2_gl as egui_backend;
 use egui_sdl2_gl::egui::{
-    CornerRadius, FontData, FontDefinitions, FontFamily, Pos2, Rect, RichText, Spinner, Vec2,
+    CornerRadius, FontData, FontDefinitions, FontFamily, RichText, Spinner, Vec2,
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,9 +14,22 @@ use std::{io::Read, sync::Arc, time::Instant};
 
 use crate::{Result, SDCARD_ROOT};
 
-const WINDOW_WIDTH: u32 = 1024;
-const WINDOW_HEIGHT: u32 = 768;
-const DPI_SCALE: f32 = 4.0;
+const REFERENCE_HEIGHT: f32 = 240.0; // Reference height unit for scaling (240px = 1x scale)
+const DEFAULT_DPI_SCALE: f32 = 4.0 / 3.0; // Adjusted for new 240px reference (was 4.0 at 768px = 3x)
+const REFERENCE_DPI: f32 = 96.0; // Standard screen DPI reference
+
+// Runtime-calculated scaling based on actual screen DPI
+static mut DPI_SCALE_FACTOR: f32 = 1.0;
+
+// Helper function to scale UI values based on display DPI
+fn scale(value: f32) -> f32 {
+    value //* unsafe { DPI_SCALE_FACTOR }
+}
+
+// Helper function to create default text (size is set in style)
+fn text(s: impl Into<String>) -> RichText {
+    RichText::new(s)
+}
 
 // Pre-warm glyph cache for on-device rendering.
 // Some GPU/driver/font-atlas combinations only render glyphs that have already been rasterized.
@@ -103,16 +116,13 @@ fn nextui_ui(ui: &mut egui::Ui, app_state: &'static AppStateManager) -> egui::Re
     let is_prerelease = latest_release.as_ref().is_some_and(|r| r.prerelease);
 
     if app_state.release_selection_menu() & !app_state.release_selection_confirmed() {
-        ui.add_space(16.0);
-        ui.label(
-            RichText::new(
-                "警告\n\
+        ui.add_space(scale(4.0));
+        ui.label(text(
+            "警告\n\
             NextUI 并不完全支持降级！\n\
             旧版本可能导致部分设置丢失或不稳定\n\
             可能需要手动编辑设置或文件",
-            )
-            .size(10.0),
-        );
+        ));
     } else {
         // Show release information if available
         match (current_version, latest_tag, latest_release) {
@@ -121,23 +131,18 @@ fn nextui_ui(ui: &mut egui::Ui, app_state: &'static AppStateManager) -> egui::Re
                 if tag.commit.sha.starts_with(&current_version) && !latest_discarded {
                     if app_state.release_selection_menu() {
                         // selection view
-                        ui.label(
-                            RichText::new(format!(
-                                "已选择版本：\n{selected_tag}\n当前已安装此版本！"
-                            ))
-                            .size(10.0),
-                        );
+                        ui.label(text(format!(
+                            "已选择版本：{selected_tag}\n当前已安装此版本！"
+                        )));
                     } else {
-                        ui.label(
-                            RichText::new(format!("当前已是最新版本：\n{selected_tag}")).size(10.0),
-                        );
+                        ui.label(text(format!("当前已是最新版本：\n{selected_tag}")));
                     }
                     update_available = false;
                 } else if app_state.release_selection_menu() {
                     // selection view
-                    ui.label(RichText::new(format!("已选择版本：\n{selected_tag}")).size(10.0));
+                    ui.label(text(format!("已选择版本：{selected_tag}")));
                 } else {
-                    ui.label(RichText::new(format!("发现新版本：\n{selected_tag}")).size(10.0));
+                    ui.label(text(format!("发现新版本：{selected_tag}")));
                 }
             }
             (_, _, Some(release)) => {
@@ -145,34 +150,31 @@ fn nextui_ui(ui: &mut egui::Ui, app_state: &'static AppStateManager) -> egui::Re
                     // selection view
                     let selected_tag =
                         hint_wrap_nextui_tag(app_state, &release.tag_name, is_prerelease);
-                    ui.label(RichText::new(format!("已选择版本：\n{selected_tag}")).size(10.0));
+                    ui.label(text(format!("已选择版本：{selected_tag}")));
                 } else {
-                    ui.label(
-                        RichText::new(format!(
-                            "最新版本：\nNextUI {}{}",
-                            release.tag_name,
-                            if is_prerelease { PRERELEASE_MARK } else { "" }
-                        ))
-                        .size(10.0),
-                    );
+                    ui.label(text(format!(
+                        "最新版本：NextUI {}{}",
+                        release.tag_name,
+                        if is_prerelease { PRERELEASE_MARK } else { "" }
+                    )));
                 }
             }
             _ => {
-                ui.label(RichText::new("暂无版本信息".to_string()).size(10.0));
+                ui.label(text("暂无版本信息"));
             }
         }
     }
 
-    ui.add_space(8.0);
+    ui.add_space(scale(8.0));
 
     let response = if app_state.release_selection_menu() & !app_state.release_selection_confirmed()
     {
-        let back_button = ui.button("返回");
+        let back_button = ui.button(text("返回"));
         if back_button.clicked() {
             app_state.set_release_selection_menu(false);
         }
 
-        let confirm_button = ui.button("我已了解");
+        let confirm_button = ui.button(text("我已了解"));
         if confirm_button.clicked() {
             app_state.set_release_selection_confirmed(true);
         }
@@ -187,7 +189,7 @@ fn nextui_ui(ui: &mut egui::Ui, app_state: &'static AppStateManager) -> egui::Re
 
         back_button
     } else if update_available {
-        let quick_update_button = ui.add(Button::new("快速更新"));
+        let quick_update_button = ui.add(Button::new(text("快速更新")));
 
         // Initiate update if button clicked
         if quick_update_button.clicked() {
@@ -196,9 +198,9 @@ fn nextui_ui(ui: &mut egui::Ui, app_state: &'static AppStateManager) -> egui::Re
             do_update(app_state, false);
         }
 
-        ui.add_space(4.0);
+        ui.add_space(scale(4.0));
 
-        let full_update_button = ui.add(Button::new("完整更新"));
+        let full_update_button = ui.add(Button::new(text("完整更新")));
 
         if full_update_button.clicked() {
             // Clear any previous errors
@@ -217,12 +219,12 @@ fn nextui_ui(ui: &mut egui::Ui, app_state: &'static AppStateManager) -> egui::Re
 
         quick_update_button
     } else {
-        let force_button = ui.button("仍要更新");
+        let force_button = ui.button(text("仍要更新"));
         if force_button.clicked() {
             app_state.set_nextui_tag(None); // forget the tag
         }
 
-        let quit_button = ui.button("退出");
+        let quit_button = ui.button(text("退出"));
         if quit_button.clicked() {
             if app_state.release_selection_menu() {
                 app_state.set_release_selection_menu(false);
@@ -250,11 +252,9 @@ fn nextui_ui(ui: &mut egui::Ui, app_state: &'static AppStateManager) -> egui::Re
     if app_state.release_selection_menu() {
         return response;
     }
-    ui.add_space(8.0);
+    ui.add_space(scale(6.0));
     let mode = app_state.version_mode();
-    let mode_button = ui.add(Button::new(
-        RichText::new(format!("版本模式：{}", mode.label())).size(10.0),
-    ));
+    let mode_button = ui.add(Button::new(text(format!("版本模式：{}", mode.label()))));
     if mode_button.clicked() {
         let new_mode = mode.toggled();
         app_state.set_version_mode(new_mode);
@@ -295,9 +295,13 @@ fn controller_to_key(button: sdl2::controller::Button) -> Option<sdl2::keyboard:
 
 fn setup_ui_style() -> egui::Style {
     let mut style = egui::Style::default();
-    style.spacing.button_padding = Vec2::new(8.0, 2.0);
 
-    style.visuals.panel_fill = Color32::from_rgb(0, 0, 0);
+    // Scale button spacing and padding
+    style.spacing.button_padding = Vec2::new(scale(8.0), scale(2.0));
+    style.spacing.interact_size = Vec2::new(scale(8.0), scale(8.0));
+    style.spacing.item_spacing = Vec2::new(scale(4.0), scale(4.0));
+
+    style.visuals.panel_fill = Color32::BLACK;
     style.visuals.selection.bg_fill = Color32::WHITE;
     style.visuals.selection.stroke.color = Color32::GRAY;
 
@@ -316,10 +320,17 @@ fn setup_ui_style() -> egui::Style {
     style.visuals.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(255);
 
+    // Set default text size for all TextStyles
+    for font_id in style.text_styles.values_mut() {
+        font_id.size = scale(10.0);
+    }
+
     style
 }
 
-fn init_sdl() -> Result<(
+fn init_sdl(
+    mock_display_size: Option<(u32, u32)>,
+) -> Result<(
     sdl2::Sdl,
     sdl2::video::Window,
     sdl2::EventPump,
@@ -327,6 +338,65 @@ fn init_sdl() -> Result<(
 )> {
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
+
+    // Get actual screen DPI for scaling
+    let dpi = video_subsystem
+        .display_dpi(0)
+        .unwrap_or((REFERENCE_DPI, REFERENCE_DPI, REFERENCE_DPI))
+        .0;
+
+    // Get display bounds for resolution-based scaling fallback
+    let (screen_width, screen_height) = if let Some((mock_width, mock_height)) = mock_display_size {
+        println!("[DEBUG] Using mock display size: {mock_width}x{mock_height}");
+        (mock_width as f32, mock_height as f32)
+    } else {
+        let display_bounds = video_subsystem.display_bounds(0)?;
+        (
+            display_bounds.width() as f32,
+            display_bounds.height() as f32,
+        )
+    };
+
+    println!("Screen dimensions: {screen_width}x{screen_height}, reported DPI: {dpi:.0}");
+
+    // Calculate DPI scale factor
+    // If DPI detection doesn't work (returns default 96), use resolution-based estimate
+    let dpi_scale = if (dpi - REFERENCE_DPI).abs() < 0.1 {
+        // DPI detection likely failed, use resolution-based scaling
+        // Use 240px as the reference height unit: 480px = 2x, 768px ≈ 3x, 720px = 3x
+        let height_scale = (screen_height / REFERENCE_HEIGHT).round();
+        println!(
+            "DPI detection unreliable, using resolution-based scaling: {height_scale:.1}x ({screen_height}px / {REFERENCE_HEIGHT}px)"
+        );
+        height_scale.clamp(1.0, 4.0)
+    } else {
+        // DPI detection worked, use it
+        println!(
+            "Using DPI-based scaling: {:.2}x (screen height: {:.0}px, DPI: {:.0})",
+            dpi / REFERENCE_DPI,
+            screen_height,
+            dpi
+        );
+        dpi / REFERENCE_DPI
+    };
+
+    println!("Final UI scale factor: {dpi_scale:.2}x");
+
+    unsafe {
+        DPI_SCALE_FACTOR = dpi_scale;
+    }
+
+    // The window must match the physical screen resolution exactly - the KMSDRM/fbdev
+    // backend on device doesn't scale a larger window down to fit, it just shows a
+    // cropped corner of it. UI element sizing is handled separately via DpiScaling.
+    #[allow(clippy::cast_sign_loss)]
+    let (window_width, window_height) = if let Some((mock_width, mock_height)) = mock_display_size {
+        (mock_width, mock_height)
+    } else {
+        (screen_width as u32, screen_height as u32)
+    };
+
+    println!("Creating window with size: {window_width}x{window_height}");
 
     // Initialize game controller subsystem
     let game_controller_subsystem = sdl_context.game_controller()?;
@@ -348,15 +418,18 @@ fn init_sdl() -> Result<(
     });
 
     // Create a window
+    let base_title = format!(
+        "NextUI 更新器 {}",
+        crate::update::installed_updater_version()
+    );
+    let window_title = if let Some((width, height)) = mock_display_size {
+        format!("{base_title} - {width}x{height}, {dpi_scale:.2}x scale")
+    } else {
+        base_title
+    };
+
     let window = video_subsystem
-        .window(
-            &format!(
-                "NextUI 更新器 {}",
-                crate::update::installed_updater_version()
-            ),
-            WINDOW_WIDTH,
-            WINDOW_HEIGHT,
-        )
+        .window(&window_title, window_width, window_height)
         .position_centered()
         .opengl()
         .build()?;
@@ -366,9 +439,11 @@ fn init_sdl() -> Result<(
     Ok((sdl_context, window, event_pump, controller))
 }
 
-// Load font from file
 fn load_font() -> Result<FontDefinitions> {
     fn read_font(path: &std::path::Path) -> Option<Vec<u8>> {
+        if !path.is_file() {
+            return None;
+        }
         let mut bytes = vec![];
         std::fs::File::open(path)
             .and_then(|mut f| f.read_to_end(&mut bytes))
@@ -499,15 +574,19 @@ fn handle_version_navigation(app_state: &'static AppStateManager, direction: i32
 }
 
 #[allow(clippy::too_many_lines)]
-pub fn run_ui(app_state: &'static AppStateManager) -> Result<()> {
+pub fn run_ui(
+    app_state: &'static AppStateManager,
+    mock_display_size: Option<(u32, u32)>,
+) -> Result<()> {
     // Initialize SDL and create window
-    let (_sdl_context, window, mut event_pump, _controller) = init_sdl()?;
+    let (_sdl_context, window, mut event_pump, _controller) = init_sdl(mock_display_size)?;
 
     // Create OpenGL context and egui painter
     let _gl_context = window.gl_create_context()?;
     let shader_ver = ShaderVersion::Adaptive;
+    let dpi_scale = DEFAULT_DPI_SCALE * unsafe { DPI_SCALE_FACTOR };
     let (mut painter, mut egui_state) =
-        egui_backend::with_sdl2(&window, shader_ver, DpiScaling::Custom(DPI_SCALE));
+        egui_backend::with_sdl2(&window, shader_ver, DpiScaling::Custom(dpi_scale));
 
     // Create egui context and set style
     let egui_ctx = egui::Context::default();
@@ -534,29 +613,26 @@ pub fn run_ui(app_state: &'static AppStateManager) -> Result<()> {
                 // Check application state
                 let update_in_progress = app_state.current_operation().is_some();
 
-                let title_prefix = format!("NextUI 更新器 {}", crate::update::installed_updater_version());
+                let title_prefix = format!(
+                    "NextUI 更新器 {}",
+                    crate::update::installed_updater_version()
+                );
                 if app_state.release_selection_menu() {
                     if app_state.release_selection_confirmed() {
                         ui.label(
-                            RichText::new(title_prefix + " 版本选择")
-                                .color(Color32::from_rgb(150, 150, 150))
-                                .size(10.0),
+                            text(title_prefix + " 版本选择")
+                                .color(Color32::from_rgb(150, 150, 150)),
                         );
                     } else {
                         ui.label(
-                            RichText::new(title_prefix + " 版本选择警告")
-                                .color(Color32::from_rgb(150, 150, 150))
-                                .size(10.0),
+                            text(title_prefix + " 版本选择警告")
+                                .color(Color32::from_rgb(150, 150, 150)),
                         );
                     }
                 } else {
-                    ui.label(
-                        RichText::new(title_prefix)
-                            .color(Color32::from_rgb(150, 150, 150))
-                            .size(10.0),
-                    );
+                    ui.label(text(title_prefix).color(Color32::from_rgb(150, 150, 150)));
                 }
-                ui.add_space(4.0);
+                ui.add_space(scale(4.0));
 
                 ui.add_enabled_ui(!update_in_progress, |ui| {
                     let submenu = app_state.submenu();
@@ -572,23 +648,23 @@ pub fn run_ui(app_state: &'static AppStateManager) -> Result<()> {
                     });
                 });
 
-                ui.add_space(8.0);
+                ui.add_space(scale(8.0));
 
                 // Display current operation
                 if let Some(operation) = app_state.current_operation() {
-                    ui.label(RichText::new(operation).color(Color32::from_rgb(150, 150, 150)).size(10.0));
+                    ui.label(text(operation).color(Color32::from_rgb(150, 150, 150)));
                 }
 
                 // Display error if any
                 if let Some(error) = app_state.error() {
-                    ui.colored_label(Color32::from_rgb(255, 150, 150), RichText::new(error));
+                    ui.colored_label(Color32::from_rgb(255, 150, 150), text(error));
                 }
 
                 // Show progress bar if available
                 if let Some(progress) = app_state.progress() {
                     match progress {
                         Progress::Indeterminate => {
-                            ui.add_space(4.0);
+                            ui.add_space(scale(4.0));
                             ui.add(Spinner::new().color(Color32::WHITE));
                         }
                         Progress::Determinate(pr) => {
@@ -606,14 +682,14 @@ pub fn run_ui(app_state: &'static AppStateManager) -> Result<()> {
 
             if !app_state.release_selection_menu() && app_state.current_operation().is_none() {
                 egui::Area::new(egui::Id::new("version_selector_indicator"))
-                    .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-2.0, -2.0))
+                    .anchor(egui::Align2::RIGHT_TOP, Vec2::new(scale(-2.0), scale(-2.0)))
                     .interactable(false)
                     .show(ui.ctx(), |ui| {
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.spacing_mut().item_spacing.x = scale(4.0);
 
                             // Draw circle background for button
-                            let button_size = 6.0;
+                            let button_size = scale(6.0);
                             let (rect, _response) = ui.allocate_exact_size(
                                 Vec2::splat(button_size),
                                 egui::Sense::empty(),
@@ -622,19 +698,19 @@ pub fn run_ui(app_state: &'static AppStateManager) -> Result<()> {
                                 rect.center(),
                                 button_size / 2.0,
                                 Color32::from_rgb(60, 60, 60),
-                                egui::Stroke::new(1.0_f32, Color32::from_rgb(100, 100, 100)),
+                                egui::Stroke::new(scale(1.0), Color32::from_rgb(100, 100, 100)),
                             );
                             ui.painter().text(
                                 rect.center(),
                                 egui::Align2::CENTER_CENTER,
                                 "X",
-                                egui::FontId::proportional(6.0),
+                                egui::FontId::proportional(button_size),
                                 Color32::from_rgb(180, 180, 180),
                             );
 
                             ui.label(
                                 RichText::new("选择版本")
-                                    .size(6.0)
+                                    .size(button_size)
                                     .color(Color32::from_rgb(100, 100, 100)),
                             );
                         });
@@ -642,50 +718,42 @@ pub fn run_ui(app_state: &'static AppStateManager) -> Result<()> {
             }
 
             if let Some(hint) = app_state.hint() {
-                ui.allocate_new_ui(
-                    egui::UiBuilder::new().max_rect(Rect {
-                        min: Pos2 {
-                            x: 0.0,
-                            y: ui.max_rect().height() - 2.0,
-                        },
-                        max: Pos2 {
-                            x: 1024.0 / DPI_SCALE,
-                            y: ui.max_rect().height(),
-                        },
-                    }),
-                    |ui| {
-                        ui.centered_and_justified(|ui| {
-                            ui.label(RichText::new(hint).size(10.0));
-                        });
-                    },
-                );
+                egui::Area::new(egui::Id::new("hint_area"))
+                    .anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, scale(-6.0)))
+                    .interactable(false)
+                    .show(ui.ctx(), |ui| {
+                        // Anchored areas only get the space right of their initial position
+                        // (half the screen when centered), so wrap against the full width instead.
+                        ui.set_max_width(ui.ctx().screen_rect().width());
+                        ui.label(text(hint));
+                    });
             }
 
             // HACK: for some reason dynamic text isn't rendered without this
-            ui.allocate_ui(
-                Vec2::ZERO,
-                |ui| {
-                    ui.label(
-                        RichText::new(
-                            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789~`!@#$%^&*()-=_+[]{};':\",.<>/?",
-                        )
-                        .size(10.0)
-                        .color(Color32::TRANSPARENT)
-                    );
+            ui.allocate_ui(Vec2::ZERO, |ui| {
+                ui.label(
+                    RichText::new(
+                        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789~`!@#$%^&*()-=_+[]{};':\",.<>/?",
+                    )
+                    .color(Color32::TRANSPARENT),
+                );
 
-                    // Main body labels/hints use ~10.0
-                    ui.label(RichText::new(PREWARM_TEXT_ZH).size(10.0).color(Color32::TRANSPARENT));
+                // Main body labels/hints use ~10.0
+                ui.label(text(PREWARM_TEXT_ZH).color(Color32::TRANSPARENT));
 
-                    // Buttons often use a larger default size; prewarm those too.
-                    ui.label(RichText::new(PREWARM_TEXT_ZH).size(18.0).color(Color32::TRANSPARENT));
-                    // Small indicator glyphs
-                    ui.label(
-                        RichText::new("X选择版本")
-                            .size(6.0)
-                            .color(Color32::TRANSPARENT),
-                    );
-                },
-            );
+                // Prewarm a larger size as well for safety
+                ui.label(
+                    RichText::new(PREWARM_TEXT_ZH)
+                        .size(scale(18.0))
+                        .color(Color32::TRANSPARENT),
+                );
+                // Small indicator glyphs
+                ui.label(
+                    RichText::new("X选择版本")
+                        .size(scale(6.0))
+                        .color(Color32::TRANSPARENT),
+                );
+            });
         });
 
         // End frame and render

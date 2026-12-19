@@ -1,3 +1,5 @@
 /target
 *.zip
+*.pakz
 dist/
+.DS_Store
